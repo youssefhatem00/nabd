@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0A0F1C">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./icon-192.png">
+<title>نبض — قياس النبض والصحة</title>
+<style>
+  :root{
+    --ink:#0A0F1C; --panel:#111A2C; --panel-2:#0D1526; --hair:#20304A;
+    --text:#E7ECF6; --muted:#7C8AA8;
+    --pulse:#FF3B5C; --pulse-dim:#7A1F32;
+    --teal:#2FE0C4; --amber:#F5B94D; --green:#3DDC84;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; padding:0; height:100%; background:var(--ink); color:var(--text);
+    font-family:'Segoe UI', Tahoma, 'Noto Sans Arabic', system-ui, sans-serif; overscroll-behavior:none; }
+  body{ display:flex; flex-direction:column; min-height:100vh; min-height:100dvh;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+
+  header{ padding:20px 20px 6px; text-align:center; }
+  .eyebrow{ font-size:11px; letter-spacing:.18em; color:var(--muted); text-transform:uppercase; }
+  h1{ margin:4px 0 0; font-size:24px; font-weight:700; }
+  h1 span{ color:var(--pulse); }
+
+  main{ flex:1; overflow-y:auto; padding:10px 16px 90px; max-width:480px; width:100%; margin:0 auto; }
+  .tab{ display:none; flex-direction:column; gap:14px; }
+  .tab.active{ display:flex; }
+
+  .card{ background:linear-gradient(180deg,var(--panel),var(--panel-2)); border:1px solid var(--hair);
+    border-radius:20px; padding:16px 14px 14px; position:relative; overflow:hidden; }
+  .card::before{ content:""; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(0deg, transparent 0 23px, rgba(255,255,255,0.025) 23px 24px),
+               repeating-linear-gradient(90deg, transparent 0 23px, rgba(255,255,255,0.025) 23px 24px); }
+
+  canvas#scope{ display:block; width:100%; height:150px; position:relative; z-index:1; }
+  .readout{ display:flex; align-items:baseline; justify-content:center; gap:10px; margin-top:2px; }
+  .bpm-num{ direction:ltr; font-family:'IBM Plex Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-variant-numeric:tabular-nums; font-size:60px; font-weight:700; color:var(--pulse); line-height:1;
+    transition:transform .06s ease-out; }
+  .bpm-num.beat{ transform:scale(1.06); }
+  .bpm-unit{ font-size:14px; color:var(--muted); letter-spacing:.05em; }
+  .status-line{ text-align:center; font-size:13px; color:var(--muted); min-height:18px; margin-top:2px; }
+  .status-line.warn{ color:var(--amber); }
+  .status-line.good{ color:var(--teal); }
+
+  .ring-row{ display:flex; align-items:center; justify-content:center; gap:14px; margin-top:2px;}
+  .ring{ width:52px; height:52px; border-radius:50%; border:2px solid var(--hair); overflow:hidden;
+    position:relative; flex:none; background:#000; }
+  .ring video{ width:100%; height:100%; object-fit:cover; transform:scale(2.4); }
+  .ring .glow{ position:absolute; inset:0; border-radius:50%; box-shadow: inset 0 0 0 2px var(--pulse-dim); transition:box-shadow .15s; }
+  .ring .glow.on{ box-shadow: inset 0 0 0 3px var(--pulse); }
+
+  .metrics{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .metric{ background:var(--panel); border:1px solid var(--hair); border-radius:14px; padding:12px 8px; text-align:center; }
+  .metric .val{ font-family:'IBM Plex Mono', monospace; direction:ltr; font-size:20px; font-weight:700; color:var(--text); }
+  .metric .lbl{ font-size:11px; color:var(--muted); margin-top:4px; }
+
+  .duration-row{ display:flex; gap:8px; }
+  .duration-row button{ flex:1; background:var(--panel); color:var(--muted); border:1px solid var(--hair);
+    border-radius:14px; padding:12px; font-size:14px; font-weight:700; }
+  .duration-row button.active{ background:var(--pulse); color:#0A0F1C; border-color:var(--pulse); }
+
+  button{ appearance:none; border:none; border-radius:16px; padding:16px; font-size:16px; font-weight:700;
+    font-family:inherit; }
+  button#toggle{ width:100%; background:var(--pulse); color:#0A0F1C; display:flex; align-items:center; justify-content:center; gap:10px; }
+  button#toggle:active{ filter:brightness(.9); }
+  button#toggle.stop{ background:var(--panel); color:var(--text); border:1px solid var(--hair); }
+  button#saveBtn{ width:100%; background:var(--teal); color:#06231F; display:none; }
+  button#saveBtn.show{ display:block; }
+  button.ghost{ width:100%; background:var(--panel); color:var(--text); border:1px solid var(--hair); }
+
+  .hint{ background:var(--panel); border:1px solid var(--hair); border-radius:14px; padding:12px 14px; font-size:13px; color:var(--muted); line-height:1.7; }
+  .hint b{ color:var(--text); }
+
+  video#cam{ display:none; } canvas#grab{ display:none; }
+
+  .result{ display:none; text-align:center; }
+  .result.show{ display:block; }
+  .badge-row{ display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  .badge{ display:inline-block; padding:6px 16px; border-radius:999px; font-size:13px; font-weight:800; }
+  .badge.excellent{ background:rgba(61,220,132,.15); color:var(--green); }
+  .badge.ok{ background:rgba(245,185,77,.15); color:var(--amber); }
+  .badge.weak{ background:rgba(255,59,92,.15); color:var(--pulse); }
+  .badge.calm{ background:rgba(47,224,196,.15); color:var(--teal); }
+  .result-bpm{ font-family:monospace; direction:ltr; font-size:52px; font-weight:800; color:var(--text); line-height:1; }
+  .result-sub{ font-size:12px; color:var(--muted); margin-top:4px; }
+
+  .dash-row{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  .dash-card{ background:var(--panel); border:1px solid var(--hair); border-radius:16px; padding:14px 8px; text-align:center; }
+  .dash-card .big{ font-family:monospace; direction:ltr; font-size:26px; font-weight:800; color:var(--text); }
+  .dash-card .lbl{ font-size:11px; color:var(--muted); margin-top:4px; }
+  .dash-card .sub{ font-size:12px; font-weight:700; margin-top:2px; }
+  .sub.excellent, .sub.good{ color:var(--green); }
+  .sub.ok{ color:var(--amber); }
+  .sub.weak, .sub.warn{ color:var(--pulse); }
+  .sub.calm{ color:var(--teal); }
+
+  .section-title{ font-size:14px; color:var(--muted); margin:2px 4px; }
+  canvas.trend{ width:100%; height:120px; display:block; }
+  .list{ display:flex; flex-direction:column; gap:8px; }
+  .row{ display:flex; align-items:center; justify-content:space-between; background:var(--panel);
+    border:1px solid var(--hair); border-radius:12px; padding:10px 12px; font-size:13px; gap:8px; }
+  .row .rd{ color:var(--muted); flex:none; }
+  .row .rv{ font-family:monospace; direction:ltr; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .row .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .row .dot.excellent{ background:var(--green); }
+  .row .dot.ok{ background:var(--amber); }
+  .row .dot.weak{ background:var(--pulse); }
+  .row .del{ background:none; border:none; color:var(--muted); font-size:16px; padding:2px 6px; }
+  .empty{ text-align:center; color:var(--muted); font-size:13px; padding:20px 0; }
+
+  .breathe-wrap{ display:flex; flex-direction:column; align-items:center; padding:10px 0 4px; }
+  .breathe-circle{ width:110px; height:110px; border-radius:50%;
+    background:radial-gradient(circle at 50% 45%, rgba(47,224,196,.55), rgba(47,224,196,.05) 70%);
+    border:1.5px solid var(--teal); transform:scale(1); transition:transform 4s ease-in-out;
+    margin-bottom:14px; }
+  .breathe-text{ font-size:15px; color:var(--teal); font-weight:700; min-height:20px; margin-bottom:12px; text-align:center; }
+
+  nav.tabbar{ position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--panel);
+    border-top:1px solid var(--hair); padding:8px env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  nav.tabbar button{ flex:1; background:none; border:none; color:var(--muted); font-size:12px; padding:8px 4px;
+    display:flex; flex-direction:column; align-items:center; gap:4px; border-radius:12px; }
+  nav.tabbar button svg{ width:22px; height:22px; }
+  nav.tabbar button.active{ color:var(--pulse); }
+  nav.tabbar button.active svg{ stroke:var(--pulse); }
+
+  .toast{ position:fixed; bottom:78px; left:50%; transform:translateX(-50%) translateY(20px); opacity:0;
+    background:var(--teal); color:#06231F; padding:10px 18px; border-radius:999px; font-size:13px; font-weight:700;
+    transition:all .25s ease; pointer-events:none; z-index:50; }
+  .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">Photoplethysmography · PPG</div>
+  <h1>نـ<span>بـ</span>ض</h1>
+</header>
+
+<main>
+
+  <!-- MEASURE TAB -->
+  <section class="tab active" id="tab-measure">
+
+    <div class="duration-row" id="durationRow">
+      <button data-secs="30" class="active">30 ثانية</button>
+      <button data-secs="60">60 ثانية</button>
+    </div>
+
+    <div class="card">
+      <canvas id="scope"></canvas>
+      <div class="readout">
+        <div class="bpm-num" id="bpmNum">--</div>
+        <div class="bpm-unit">BPM</div>
+      </div>
+      <div class="status-line" id="statusLine">اضغط ابدأ، وحط صباعك على الكاميرا وضوء الفلاش سوا</div>
+      <div class="ring-row">
+        <div class="ring">
+          <video id="cam" autoplay playsinline muted></video>
+          <div class="glow" id="ringGlow"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card result" id="resultCard">
+      <div class="badge-row">
+        <div class="badge" id="resultBadge">--</div>
+        <div class="badge" id="stressBadge">--</div>
+      </div>
+      <div class="result-bpm" id="resultBpm">--</div>
+      <div class="result-sub">متوسط BPM خلال فترة القياس</div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><div class="val" id="mSDNN">--</div><div class="lbl">SDNN ms</div></div>
+      <div class="metric"><div class="val" id="mRMSSD">--</div><div class="lbl">RMSSD ms</div></div>
+      <div class="metric"><div class="val" id="mBeats">0</div><div class="lbl">عدد النبضات</div></div>
+    </div>
+
+    <button id="toggle">ابدأ قياس 30 ثانية</button>
+    <button id="saveBtn">حفظ القياس في السجل</button>
+
+    <div class="hint" id="platformHint"></div>
+    <canvas id="grab" width="40" height="40"></canvas>
+  </section>
+
+  <!-- HISTORY / DASHBOARD TAB -->
+  <section class="tab" id="tab-history">
+
+    <div class="dash-row">
+      <div class="dash-card">
+        <div class="big" id="dashHealth">--</div>
+        <div class="lbl">Health Score</div>
+        <div class="sub" id="dashHealthSub"></div>
+      </div>
+      <div class="dash-card">
+        <div class="big" id="dashStreak">0</div>
+        <div class="lbl">يوم متتالي 🔥</div>
+      </div>
+      <div class="dash-card">
+        <div class="big" id="dashStress">--</div>
+        <div class="lbl">مؤشر توتر</div>
+        <div class="sub" id="dashStressSub"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">اتجاه النبض عبر الوقت</div>
+      <canvas class="trend" id="pulseTrend"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="section-title">تمرين تنفس للاسترخاء</div>
+      <div class="breathe-wrap">
+        <div class="breathe-circle" id="breatheCircle"></div>
+        <div class="breathe-text" id="breatheText">اضغط ابدأ وخلي صباعك مبعّد عن الشاشة</div>
+      </div>
+      <button class="ghost" id="breatheBtn">ابدأ تمرين التنفس</button>
+    </div>
+
+    <button class="ghost" id="shareBtn">📤 مشاركة/تصدير التقرير</button>
+
+    <div class="section-title">آخر القياسات</div>
+    <div class="list" id="historyList"></div>
+  </section>
+
+  <!-- INFO / GLOSSARY TAB -->
+  <section class="tab" id="tab-info">
+    <div class="card">
+      <div class="section-title" style="margin-bottom:8px;">إزاي بيشتغل القياس</div>
+      <p class="hint" style="background:transparent;border:none;padding:0;">
+        الكاميرا بتلاحظ تغيّرات بسيطة جدًا في لون الجلد مع كل نبضة قلب (الدم بيدفع من خلال الأوعية تحت الجلد). التطبيق بياخد متوسط اللون الأحمر من كل فريم، ويكتشف النبضات من التغيّرات دي. عشان كده لازم صباعك يغطي عدسة الكاميرا بثبات تام طول فترة القياس.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="section-title" style="margin-bottom:10px;">معنى الأرقام</div>
+
+      <div class="hint" style="margin-bottom:10px;">
+        <b>BPM (Beats Per Minute)</b><br>
+        عدد ضربات القلب في الدقيقة. المعدل الطبيعي في الراحة للبالغين عادة بين 60 و100.
+      </div>
+
+      <div class="hint" style="margin-bottom:10px;">
+        <b>SDNN</b><br>
+        مقياس لمدى تغيّر الفترة الزمنية بين نبضة ونبضة (بالميلي ثانية). قيمة أعلى غالبًا بتدل على مرونة أكبر في الجهاز العصبي، لكنها بتختلف من شخص للتاني وبتتأثر بعوامل كتير.
+      </div>
+
+      <div class="hint" style="margin-bottom:10px;">
+        <b>RMSSD</b><br>
+        مقياس تاني لتغيّر النبض بين الضربات، بيركّز على الفروق قصيرة المدى. بيُستخدم عادة كمؤشر غير مباشر على نشاط الجهاز العصبي الباراسمبثاوي (حالة "الراحة والهضوء").
+      </div>
+
+      <div class="hint" style="margin-bottom:10px;">
+        <b>مؤشر التوتر (Stress %)</b><br>
+        رقم تقديري من 0 لـ100 مبني على قيمة RMSSD — كل ما كان أعلى كل ما كان فيه علامات توتر أكتر. ده تقدير مبسّط مش تشخيص طبي.
+      </div>
+
+      <div class="hint" style="margin-bottom:10px;">
+        <b>Health Score</b><br>
+        رقم واحد من 0 لـ100 بيلخّص متوسط آخر 5 قياسات (قرب النبض من معدل طبيعي + مؤشر التوتر). للمتابعة الشخصية بس، مش مقياس طبي معتمد.
+      </div>
+
+      <div class="hint">
+        <b>تصنيف جودة القياس</b><br>
+        🟢 <b>ممتاز</b>: الإشارة كانت ثابتة والنبض في المدى الطبيعي.<br>
+        🟡 <b>مقبول</b>: قراءة موجودة بس النبض خارج المدى المعتاد شوية أو الإشارة اتذبذبت.<br>
+        🔴 <b>ضعيف</b>: الإشارة اتقطعت كتير أو مفيش نبضات كافية — جرب تاني وثبّت صباعك.
+      </div>
+    </div>
+
+    <div class="hint">
+      <b>تنويه مهم:</b> نـبـض أداة تقديرية للمتابعة الشخصية اليومية، مش جهاز طبي ومش بديل عن أي تشخيص أو استشارة دكتور. لو حاسس بأعراض غريبة أو نتايج غير طبيعية متكررة، استشر طبيب.
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar">
+  <button data-tab="measure" class="active">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#7C8AA8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2 8 4-16 2 8h6"/></svg>
+    قياس
+  </button>
+  <button data-tab="history">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#7C8AA8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-5 3 3 5-7"/></svg>
+    السجل
+  </button>
+  <button data-tab="info">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#7C8AA8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.5" fill="#7C8AA8"/></svg>
+    الشرح
+  </button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  const LS_SESSIONS = 'nabd_sessions_v3';
+
+  function loadArr(key){
+    try{ return JSON.parse(localStorage.getItem(key) || '[]'); }catch(e){ return []; }
+  }
+  function saveArr(key, arr){ localStorage.setItem(key, JSON.stringify(arr)); }
+
+  function addSession(entry){
+    const arr = loadArr(LS_SESSIONS);
+    arr.push(entry);
+    if (arr.length > 300) arr.shift();
+    saveArr(LS_SESSIONS, arr);
+  }
+  function deleteSession(id){
+    saveArr(LS_SESSIONS, loadArr(LS_SESSIONS).filter(s=>s.id!==id));
+    renderHistory();
+  }
+
+  function toast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._h);
+    toast._h = setTimeout(()=>t.classList.remove('show'), 2000);
+  }
+
+  function fmtDate(ts){
+    const d = new Date(ts);
+    return d.toLocaleString('ar-EG', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+  }
+
+  const qualityLabel = { excellent:'ممتاز', ok:'مقبول', weak:'ضعيف' };
+
+  function computeStress(rmssd){
+    if (rmssd == null) return null;
+    const clamped = Math.min(100, Math.max(10, rmssd));
+    const relaxedness = (clamped - 10) / (100 - 10);
+    return Math.round((1 - relaxedness) * 100);
+  }
+  function stressBand(score){
+    if (score == null) return { label:'--', cls:'' };
+    if (score <= 33) return { label:'مرتاح', cls:'calm' };
+    if (score <= 66) return { label:'متوسط', cls:'ok' };
+    return { label:'متوتر', cls:'weak' };
+  }
+  function computeHealthScore(bpm, stress){
+    if (bpm == null) return null;
+    const idealHR = 70;
+    const hrComponent = Math.max(0, 100 - Math.abs(bpm - idealHR) * 2);
+    const stressComponent = stress != null ? (100 - stress) : 70;
+    return Math.min(100, Math.max(0, Math.round(hrComponent*0.5 + stressComponent*0.5)));
+  }
+  function healthBand(score){
+    if (score == null) return { label:'--', cls:'' };
+    if (score >= 75) return { label:'ممتاز', cls:'excellent' };
+    if (score >= 50) return { label:'مقبول', cls:'ok' };
+    return { label:'محتاج انتباه', cls:'weak' };
+  }
+  function computeStreak(sessions){
+    if (!sessions.length) return 0;
+    const days = new Set(sessions.map(s => new Date(s.ts).toDateString()));
+    let streak = 0;
+    let cursor = new Date();
+    const hasDay = d => days.has(d.toDateString());
+    if (!hasDay(cursor)) cursor.setDate(cursor.getDate()-1);
+    while (hasDay(cursor)){ streak++; cursor.setDate(cursor.getDate()-1); }
+    return streak;
+  }
+
+  const tabs = document.querySelectorAll('.tab');
+  const tabBtns = document.querySelectorAll('nav.tabbar button');
+  tabBtns.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      tabBtns.forEach(b=>b.classList.remove('active'));
+      tabs.forEach(t=>t.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+      if (btn.dataset.tab === 'history') renderHistory();
+    });
+  });
+
+  function drawTrend(canvas, points, color){
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width, h = 120;
+    canvas.width = w * devicePixelRatio;
+    canvas.height = h * devicePixelRatio;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    ctx.clearRect(0,0,w,h);
+    if (!points.length){
+      ctx.fillStyle = '#7C8AA8';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('لسه معندكش قياسات محفوظة', w/2, h/2);
+      return;
+    }
+    const vals = points.map(p=>p.v);
+    let min = Math.min(...vals), max = Math.max(...vals);
+    if (min === max){ min -= 5; max += 5; }
+    const padY = (max-min)*0.15;
+    min -= padY; max += padY;
+    const padX = 8;
+    const stepX = points.length > 1 ? (w - padX*2) / (points.length-1) : 0;
+    ctx.beginPath();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = color;
+    ctx.shadowColor = color + '88';
+    ctx.shadowBlur = 6;
+    points.forEach((p,i)=>{
+      const x = padX + i*stepX;
+      const y = h - 10 - ((p.v-min)/(max-min))*(h-20);
+      if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    points.forEach((p,i)=>{
+      const x = padX + i*stepX;
+      const y = h - 10 - ((p.v-min)/(max-min))*(h-20);
+      ctx.beginPath(); ctx.arc(x,y,2.6,0,Math.PI*2); ctx.fillStyle = color; ctx.fill();
+    });
+  }
+
+  function renderHistory(){
+    const all = loadArr(LS_SESSIONS);
+    const arr = all.slice().reverse();
+    const listEl = document.getElementById('historyList');
+    drawTrend(document.getElementById('pulseTrend'), all.slice(-30).map(s=>({v:s.bpm})), '#FF3B5C');
+
+    const last = all[all.length-1];
+    const recentForHealth = all.slice(-5);
+    const avgBpmRecent = recentForHealth.length ? Math.round(recentForHealth.reduce((a,s)=>a+s.bpm,0)/recentForHealth.length) : null;
+    const stressVals = recentForHealth.filter(s=>s.stress!=null);
+    const avgStressRecent = stressVals.length ? Math.round(stressVals.reduce((a,s)=>a+s.stress,0) / stressVals.length) : null;
+    const healthScore = computeHealthScore(avgBpmRecent, avgStressRecent);
+    const hBand = healthBand(healthScore);
+    document.getElementById('dashHealth').textContent = healthScore != null ? healthScore : '--';
+    document.getElementById('dashHealthSub').textContent = hBand.label;
+    document.getElementById('dashHealthSub').className = 'sub ' + hBand.cls;
+
+    document.getElementById('dashStreak').textContent = computeStreak(all);
+
+    const latestStress = last ? last.stress : null;
+    const sBand = stressBand(latestStress);
+    document.getElementById('dashStress').textContent = latestStress != null ? latestStress+'%' : '--';
+    document.getElementById('dashStressSub').textContent = sBand.label;
+    document.getElementById('dashStressSub').className = 'sub ' + sBand.cls;
+
+    if (!arr.length){
+      listEl.innerHTML = '<div class="empty">لسه مفيش قياسات محفوظة. سجّل قياس من تبويب "قياس".</div>';
+      return;
+    }
+    listEl.innerHTML = arr.map(s => `
+      <div class="row">
+        <div class="rd">${fmtDate(s.ts)}</div>
+        <div class="rv"><span class="dot ${s.quality||''}"></span>${s.bpm} BPM${s.stress!=null ? ' · توتر '+s.stress+'%' : ''}</div>
+        <button class="del" data-id="${s.id}">✕</button>
+      </div>
+    `).join('');
+    listEl.querySelectorAll('.del').forEach(b=>{
+      b.addEventListener('click', ()=> deleteSession(Number(b.dataset.id)));
+    });
+  }
+
+  function buildReportText(){
+    const arr = loadArr(LS_SESSIONS).slice(-30);
+    if (!arr.length) return 'تقرير نبض\nلسه مفيش قياسات مسجلة.';
+    const avgBpm = Math.round(arr.reduce((a,s)=>a+s.bpm,0)/arr.length);
+    const lines = arr.slice().reverse().map(s =>
+      `${fmtDate(s.ts)} — ${s.bpm} BPM${s.stress!=null ? ' — توتر '+s.stress+'%' : ''} — ${qualityLabel[s.quality]||''}`
+    ).join('\n');
+    return `تقرير نبض\nمتوسط آخر ${arr.length} قياس: ${avgBpm} BPM\n\n${lines}\n\n(هذا تقدير من كاميرا الموبايل وليس بديلاً عن تشخيص طبي)`;
+  }
+
+  document.getElementById('shareBtn').addEventListener('click', async ()=>{
+    const text = buildReportText();
+    if (navigator.share){
+      try{ await navigator.share({ title:'تقرير نبض', text }); return; }catch(e){}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      try{
+        await navigator.clipboard.writeText(text);
+        toast('اتنسخ التقرير — الصقه في أي مكان تحب تبعته');
+        return;
+      }catch(e){}
+    }
+    toast('مقدرش أشارك أو أنسخ التقرير على المتصفح ده');
+  });
+
+  const breatheCircle = document.getElementById('breatheCircle');
+  const breatheText = document.getElementById('breatheText');
+  const breatheBtn = document.getElementById('breatheBtn');
+  let breathing = false, breatheTimeoutId = null, phaseIdx = 0;
+
+  const phases = [
+    { text:'شهيق ببطء...', scale:1.5, dur:4000 },
+    { text:'استنى...',     scale:1.5, dur:4000 },
+    { text:'زفير ببطء...', scale:1.0, dur:4000 },
+    { text:'استنى...',     scale:1.0, dur:4000 }
+  ];
+
+  function runBreathPhase(){
+    if (!breathing) return;
+    const p = phases[phaseIdx % phases.length];
+    breatheText.textContent = p.text;
+    breatheCircle.style.transform = `scale(${p.scale})`;
+    phaseIdx++;
+    breatheTimeoutId = setTimeout(runBreathPhase, p.dur);
+  }
+
+  breatheBtn.addEventListener('click', ()=>{
+    breathing = !breathing;
+    if (breathing){
+      breatheBtn.textContent = 'إيقاف التمرين';
+      phaseIdx = 0;
+      runBreathPhase();
+    } else {
+      breatheBtn.textContent = 'ابدأ تمرين التنفس';
+      breatheText.textContent = 'اضغط ابدأ وخلي صباعك مبعّد عن الشاشة';
+      breatheCircle.style.transform = 'scale(1)';
+      if (breatheTimeoutId) clearTimeout(breatheTimeoutId);
+    }
+  });
+
+  const video = document.getElementById('cam');
+  const grab = document.getElementById('grab');
+  const gctx = grab.getContext('2d', { willReadFrequently:true });
+  const scope = document.getElementById('scope');
+  const sctx = scope.getContext('2d');
+  const bpmNum = document.getElementById('bpmNum');
+  const statusLine = document.getElementById('statusLine');
+  const ringGlow = document.getElementById('ringGlow');
+  const toggleBtn = document.getElementById('toggle');
+  const saveBtn = document.getElementById('saveBtn');
+  const mSDNN = document.getElementById('mSDNN');
+  const mRMSSD = document.getElementById('mRMSSD');
+  const mBeats = document.getElementById('mBeats');
+  const platformHint = document.getElementById('platformHint');
+  const durationRow = document.getElementById('durationRow');
+  const resultCard = document.getElementById('resultCard');
+  const resultBadge = document.getElementById('resultBadge');
+  const stressBadge = document.getElementById('stressBadge');
+  const resultBpm = document.getElementById('resultBpm');
+
+  const isiOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  platformHint.innerHTML = isiOS
+    ? 'إنت على <b>آيفون</b>: Safari مش بيسمح بالتحكم في الفلاش من الصفحة. افتح الفلاش يدويًا من مركز التحكم قبل ما تبدأ، وحط صباعك يغطي الكاميرا والفلاش مع بعض بثبات.'
+    : 'إنت على <b>أندرويد</b>: هنحاول نشغّل الفلاش تلقائي. لو مفيش استجابة، جرّب تفتحه يدويًا وحط صباعك على الكاميرا بثبات.';
+
+  let selectedDuration = 30;
+  durationRow.querySelectorAll('button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      if (running) return;
+      durationRow.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      selectedDuration = Number(b.dataset.secs);
+      toggleBtn.textContent = `ابدأ قياس ${selectedDuration} ثانية`;
+    });
+  });
+
+  let running = false, stream = null, track = null, rafId = null, countdownId = null;
+  let samples = [], waveBuf = [];
+  const WAVE_LEN = 180;
+  let baseline = null, peaks = [], rr = [], lastBeatTime = 0, lastUiUpdate = 0, startTime = 0;
+  let currentBpm = null, currentSdnn = null, currentRmssd = null;
+  let fingerFrames = 0, totalFrames = 0;
+  let remainingMs = 0, lastFrameTime = 0, fingerPresent = false;
+
+  function resizeScope(){
+    const rect = scope.getBoundingClientRect();
+    scope.width = rect.width * devicePixelRatio;
+    scope.height = 150 * devicePixelRatio;
+    sctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  }
+  window.addEventListener('resize', resizeScope);
+
+  async function start(){
+    resultCard.classList.remove('show');
+    saveBtn.classList.remove('show');
+
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video:{ facingMode:{ ideal:'environment' }, width:{ideal:160}, height:{ideal:120} },
+        audio:false
+      });
+    }catch(e){
+      statusLine.textContent = 'مش قادر أوصل للكاميرا. اتأكد إنك سمحت بالإذن من إعدادات المتصفح.';
+      statusLine.className = 'status-line warn';
+      return;
+    }
+    video.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    try{
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps && caps.torch) await track.applyConstraints({ advanced:[{ torch:true }] });
+    }catch(e){}
+
+    resizeScope();
+    samples = []; waveBuf = []; peaks = []; rr = [];
+    baseline = null; lastBeatTime = 0; startTime = performance.now();
+    remainingMs = selectedDuration*1000;
+    lastFrameTime = performance.now();
+    fingerFrames = 0; totalFrames = 0;
+    currentBpm = currentSdnn = currentRmssd = null;
+    bpmNum.textContent = '--';
+    mSDNN.textContent = '--'; mRMSSD.textContent = '--'; mBeats.textContent = '0';
+    statusLine.textContent = 'بنجمع الإشارة... سيب صباعك ثابت';
+    statusLine.className = 'status-line';
+
+    running = true;
+    toggleBtn.textContent = 'إيقاف';
+    toggleBtn.classList.add('stop');
+    durationRow.querySelectorAll('button').forEach(b=> b.disabled = true);
+    tickCountdown();
+    loop();
+  }
+
+  function tickCountdown(){
+    if (!running) return;
+    const remaining = Math.max(0, Math.ceil(remainingMs/1000));
+    if (remaining > 0){
+      const pausedTag = fingerPresent ? '' : ' — متوقف مؤقتًا';
+      toggleBtn.textContent = `إيقاف (باقي ${remaining} ث${pausedTag})`;
+      countdownId = setTimeout(tickCountdown, 200);
+    } else {
+      finish();
+    }
+  }
+
+  function stop(){
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (countdownId) clearTimeout(countdownId);
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    ringGlow.classList.remove('on');
+    toggleBtn.textContent = `ابدأ قياس ${selectedDuration} ثانية`;
+    toggleBtn.classList.remove('stop');
+    durationRow.querySelectorAll('button').forEach(b=> b.disabled = false);
+    statusLine.textContent = 'وقف القياس. اضغط ابدأ لو عايز تعيد.';
+  }
+
+  function finish(){
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    ringGlow.classList.remove('on');
+    toggleBtn.textContent = `ابدأ قياس ${selectedDuration} ثانية`;
+    toggleBtn.classList.remove('stop');
+    durationRow.querySelectorAll('button').forEach(b=> b.disabled = false);
+
+    const dropoutRatio = totalFrames > 0 ? 1 - (fingerFrames/totalFrames) : 1;
+    let quality;
+    if (dropoutRatio > 0.35 || rr.length < 5) quality = 'weak';
+    else if (currentBpm != null && currentBpm >= 55 && currentBpm <= 100) quality = 'excellent';
+    else if (currentBpm != null) quality = 'ok';
+    else quality = 'weak';
+
+    const stress = computeStress(currentRmssd);
+    const sBand = stressBand(stress);
+
+    resultCard.classList.add('show');
+    resultBadge.className = 'badge ' + quality;
+    resultBadge.textContent = qualityLabel[quality];
+    stressBadge.className = 'badge ' + sBand.cls;
+    stressBadge.textContent = stress != null ? ('توتر: ' + sBand.label) : 'توتر: --';
+    resultBpm.textContent = currentBpm != null ? currentBpm : '--';
+
+    if (quality === 'weak'){
+      statusLine.textContent = 'الإشارة مش كانت مستقرة كفاية — جرب تاني وثبّت صباعك على الكاميرا طول الوقت';
+      statusLine.className = 'status-line warn';
+    } else {
+      statusLine.textContent = 'خلص القياس. تقدر تحفظه في السجل.';
+      statusLine.className = 'status-line good';
+      saveBtn.classList.add('show');
+    }
+  }
+
+  toggleBtn.addEventListener('click', ()=> running ? stop() : start());
+
+  saveBtn.addEventListener('click', ()=>{
+    if (currentBpm == null) return;
+    const dropoutRatio = totalFrames > 0 ? 1 - (fingerFrames/totalFrames) : 1;
+    const quality = (dropoutRatio > 0.35 || rr.length < 5) ? 'weak'
+                   : (currentBpm >= 55 && currentBpm <= 100) ? 'excellent' : 'ok';
+    const stress = computeStress(currentRmssd);
+    addSession({
+      id: Date.now(), ts: Date.now(),
+      bpm: currentBpm,
+      sdnn: currentSdnn ? Number(currentSdnn.toFixed(1)) : null,
+      rmssd: currentRmssd ? Number(currentRmssd.toFixed(1)) : null,
+      stress,
+      quality
+    });
+    toast('اتحفظ القياس في السجل');
+    saveBtn.classList.remove('show');
+  });
+
+  function readFrame(){
+    if (video.readyState < 2) return null;
+    gctx.drawImage(video, 0, 0, 40, 40);
+    const img = gctx.getImageData(0,0,40,40).data;
+    let rSum=0,gSum=0,bSum=0,n=0;
+    const rVals = [];
+    for (let i=0;i<img.length;i+=4){
+      rSum += img[i]; gSum += img[i+1]; bSum += img[i+2];
+      rVals.push(img[i]);
+      n++;
+    }
+    const rMean = rSum/n, gMean = gSum/n, bMean = bSum/n;
+    let variance = 0;
+    for (let i=0;i<rVals.length;i++){ variance += (rVals[i]-rMean)*(rVals[i]-rMean); }
+    const rStd = Math.sqrt(variance/n);
+    return { rMean, gMean, bMean, rStd };
+  }
+
+  function isFingerOnLens(f){
+    if (!f) return false;
+    const redDominant = f.rMean > 25 && f.rMean > f.gMean * 1.12 && f.rMean > f.bMean * 1.12;
+    const uniform = f.rStd < 35;
+    return redDominant && uniform;
+  }
+
+  function loop(){
+    if (!running) return;
+    const now = performance.now();
+    const dt = now - lastFrameTime;
+    lastFrameTime = now;
+    const frame = readFrame();
+    totalFrames++;
+
+    if (frame && isFingerOnLens(frame)){
+      fingerPresent = true;
+      fingerFrames++;
+      remainingMs -= dt;
+      samples.push({t:now, v:frame.rMean});
+      const cutoff = now - 8000;
+      while (samples.length && samples[0].t < cutoff) samples.shift();
+      processSample(now, frame.rMean);
+    } else {
+      fingerPresent = false;
+      baseline = null;
+      waveBuf = [];
+      ringGlow.classList.remove('on');
+      if (now - startTime > 1500){
+        statusLine.textContent = 'حط صباعك على عدسة الكاميرا (والفلاش لو أندرويد) وثبّته — العداد متوقف';
+        statusLine.className = 'status-line warn';
+      }
+    }
+
+    if (remainingMs <= 0){ finish(); return; }
+    drawScope();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function processSample(t, v){
+    const alphaSlow = 0.03;
+    baseline = (baseline === null) ? v : (baseline + alphaSlow*(v - baseline));
+    const detrended = v - baseline;
+    waveBuf.push(detrended);
+    if (waveBuf.length > WAVE_LEN) waveBuf.shift();
+
+    const recent = waveBuf.slice(-60);
+    const amp = recent.length ? (Math.max(...recent) - Math.min(...recent)) : 0;
+    const goodSignal = amp > 1.2;
+    ringGlow.classList.toggle('on', goodSignal);
+    if (!goodSignal) return;
+
+    const meanRecent = recent.reduce((a,b)=>a+b,0)/recent.length;
+    const variance = recent.reduce((a,b)=>a+(b-meanRecent)*(b-meanRecent),0)/recent.length;
+    const sd = Math.sqrt(variance);
+    const threshold = meanRecent + sd*0.6;
+    const minInterval = 300;
+    const prev = recent[recent.length-2];
+    const curr = recent[recent.length-1];
+
+    if (prev !== undefined && prev < threshold && curr >= threshold && (t - lastBeatTime) > minInterval){
+      registerBeat(t);
+    }
+    if (t - lastUiUpdate > 250){ lastUiUpdate = t; updateStats(); }
+  }
+
+  function registerBeat(t){
+    if (lastBeatTime > 0){
+      const interval = t - lastBeatTime;
+      if (interval >= 300 && interval <= 1600){
+        rr.push(interval);
+        if (rr.length > 40) rr.shift();
+      }
+    }
+    lastBeatTime = t;
+    peaks.push(t);
+    mBeats.textContent = peaks.length - 1 > 0 ? (peaks.length-1) : 0;
+    bpmNum.classList.add('beat');
+    setTimeout(()=>bpmNum.classList.remove('beat'), 120);
+    updateStats();
+  }
+
+  function median(arr){
+    const s = [...arr].sort((a,b)=>a-b);
+    const mid = Math.floor(s.length/2);
+    return s.length % 2 ? s[mid] : (s[mid-1]+s[mid])/2;
+  }
+
+  function updateStats(){
+    if (rr.length >= 3){
+      const lastFew = rr.slice(-6);
+      const med = median(lastFew);
+      const bpm = Math.round(60000 / med);
+      if (bpm >= 35 && bpm <= 220){
+        currentBpm = bpm;
+        bpmNum.textContent = bpm;
+        statusLine.textContent = 'بنقيس... خلي صباعك ثابت لحد ما العداد يخلص';
+        statusLine.className = 'status-line good';
+      }
+    }
+    if (rr.length >= 6){
+      const mean = rr.reduce((a,b)=>a+b,0)/rr.length;
+      const variance = rr.reduce((a,b)=>a+(b-mean)*(b-mean),0)/rr.length;
+      currentSdnn = Math.sqrt(variance);
+      let sumSqDiff = 0;
+      for (let i=1;i<rr.length;i++){ const d = rr[i]-rr[i-1]; sumSqDiff += d*d; }
+      currentRmssd = Math.sqrt(sumSqDiff/(rr.length-1));
+      mSDNN.textContent = currentSdnn.toFixed(1);
+      mRMSSD.textContent = currentRmssd.toFixed(1);
+    }
+  }
+
+  function drawScope(){
+    const w = scope.getBoundingClientRect().width;
+    const h = 150;
+    sctx.clearRect(0,0,w,h);
+    if (waveBuf.length < 2) return;
+    const recent = waveBuf.slice(-60);
+    const amp = recent.length ? (Math.max(...recent) - Math.min(...recent)) : 0;
+    const maxAbs = Math.max(amp, 4);
+    sctx.beginPath();
+    sctx.lineWidth = 2.2;
+    sctx.strokeStyle = '#FF3B5C';
+    sctx.shadowColor = 'rgba(255,59,92,0.55)';
+    sctx.shadowBlur = 8;
+    const n = waveBuf.length;
+    for (let i=0;i<n;i++){
+      const x = (i/(WAVE_LEN-1)) * w;
+      const y = h/2 - (waveBuf[i] / maxAbs) * (h*0.4);
+      if (i===0) sctx.moveTo(x,y); else sctx.lineTo(x,y);
+    }
+    sctx.stroke();
+    sctx.shadowBlur = 0;
+  }
+
+  resizeScope();
+  renderHistory();
+
+  if ('serviceWorker' in navigator){
+    window.addEventListener('load', ()=>{
+      navigator.serviceWorker.register('./sw.js').catch(()=>{});
+    });
+  }
+})();
+</script>
+</body>
+</html>
